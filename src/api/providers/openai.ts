@@ -85,55 +85,12 @@ export class OpenAiHandler implements ApiHandler {
 			maxTokens = undefined
 		}
 
-		// Handle Harmony format transformation for llama.cpp + GPT-OSS
-		if (this.options.useHarmonyFormat) {
-			try {
-				Logger.info("Transforming messages to Harmony format for llama.cpp + GPT-OSS")
-
-				// Convert Anthropic messages to harmony format
-				const harmonyMessages = [
-					{ role: "system" as const, content: systemPrompt },
-					...convertToOpenAiMessages(messages).map((msg) => ({
-						role: msg.role as "user" | "assistant" | "system" | "developer" | "tool",
-						content: typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content),
-					})),
-				]
-
-				// Test harmony bridge connection
-				const isConnected = await harmonyBridge.testConnection()
-				if (!isConnected) {
-					Logger.warn("Harmony bridge not available, falling back to standard format")
-				} else {
-					// Transform to harmony tokens
-					const harmonyResult = await harmonyBridge.transformToHarmony(harmonyMessages, {
-						encoding: "HARMONY_GPT_OSS",
-						includeSystemPrompt: true,
-					})
-
-					Logger.info(`Harmony transformation successful: ${harmonyResult.token_count} tokens generated`)
-
-					// TEMPORARILY DISABLED: The harmony token approach needs more research
-					// The issue is that sending tokens as `<harmony>123,456,...</harmony>` is not correct
-					// We need to understand how to properly send harmony-formatted prompts to llama.cpp
-					Logger.warn("Harmony format transformation completed but disabled for debugging - using standard format")
-
-					// TODO: Properly implement harmony format integration
-					// The tokens should be decoded to text or sent in a format llama.cpp understands
-					// For now, fall back to standard format to prevent conversation issues
-
-					// ORIGINAL PROBLEMATIC CODE (commented out):
-					// openAiMessages = [
-					//   {
-					//     role: "system",
-					//     content: `<harmony>${harmonyResult.tokens.join(",")}</harmony>`,
-					//   },
-					// ]
-				}
-			} catch (error: any) {
-				Logger.error(`Harmony format transformation failed: ${error.message}`)
-				Logger.warn("Falling back to standard OpenAI format")
-			}
-		}
+		// HARMONY FORMAT INTEGRATION TEMPORARILY COMPLETELY DISABLED
+		// To prevent any interference with normal Cline conversations
+		// if (this.options.useHarmonyFormat) {
+		//   ... harmony code was here ...
+		// }
+		// TODO: Re-enable once we figure out the correct harmony format implementation
 
 		if (isDeepseekReasoner || isR1FormatRequired) {
 			openAiMessages = convertToR1Format([{ role: "user", content: systemPrompt }, ...messages])

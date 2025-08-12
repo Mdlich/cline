@@ -82,19 +82,28 @@ export class HarmonyBridge {
 		this.pythonExecutable = options.pythonExecutable || this.detectPythonExecutable()
 		this.bridgeScriptPath = path.join(__dirname, "harmony_bridge.py")
 		this.timeout = options.timeout || 30000 // 30 seconds default timeout
+
+		Logger.info(`HarmonyBridge initialized with Python: ${this.pythonExecutable}`)
+		Logger.info(`HarmonyBridge script path: ${this.bridgeScriptPath}`)
 	}
 
 	private detectPythonExecutable(): string {
 		// Try to detect the Python executable
 		// Priority: venv -> system python3 -> system python
+
+		// Get the extension root directory (where package.json is located)
+		// The bridge script is in src/api/transform/harmony, so we go up to the root
+		const extensionRoot = path.resolve(__dirname, "..", "..", "..", "..")
+
 		const possiblePaths = [
-			path.join(process.cwd(), ".venv", "Scripts", "python.exe"), // Windows venv
-			path.join(process.cwd(), ".venv", "bin", "python"), // Unix venv
+			path.join(extensionRoot, ".venv", "Scripts", "python.exe"), // Windows venv
+			path.join(extensionRoot, ".venv", "bin", "python"), // Unix venv
 			"python3",
 			"python",
 		]
 
 		// For now, return the first one (will be validated at runtime)
+		Logger.info(`Using Python executable: ${possiblePaths[0]}`)
 		return possiblePaths[0]
 	}
 
