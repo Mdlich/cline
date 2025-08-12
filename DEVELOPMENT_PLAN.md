@@ -1,0 +1,431 @@
+# Plan: Cline Fork for Llama.cpp + GPT-OSS + Harmony Prompt Format
+
+Based on analysis of the Cline extension architecture, here's a comprehensive plan to create a fork/branch that adds support for a locally hosted llama.cpp server with GPT-OSS model using the harmony prompt format.
+
+## Updated Architecture Approach
+
+**Key Decision**: Extend the existing OpenAI-compatible provider instead of creating a new provider. This leverages existing infrastructure while adding harmony format support as an optional feature.
+
+## Phase 1: Project Setup and Fork Structure
+
+### 1.1 Repository Setup
+
+- Fork the Cline repository to your GitHub account
+- Clone the fork to `c:\Dev\AI\ClineLlamaCpp`
+- Create a feature branch: `feature/llamacpp-gptoss-harmony`
+- Set up the development environment following Cline's contribution guidelines
+
+### 1.2 Harmony Format Library Integration Strategy
+
+We have several options for integrating the OpenAI Harmony format library:
+
+#### Option A: External Process Calls (Recommended)
+
+- Create a Python wrapper script that uses the official harmony library
+- Call Python process from TypeScript using `child_process.spawn()`
+- Handle stdin/stdout communication for prompt transformation
+- Pros: Uses official implementation, easier to maintain
+- Cons: Requires Python runtime, slight performance overhead
+
+#### Option B: Rust Binary Integration
+
+- Create a Rust CLI tool using the harmony library
+- Compile to executable and bundle with extension
+- Call via `child_process.spawn()`
+- Pros: Single binary, no runtime dependencies
+- Cons: More complex build process, platform-specific binaries
+
+#### Option C: Manual TypeScript Conversion
+
+- Pull harmony repository locally for reference
+- Convert Rust implementation to TypeScript manually
+- Integrate directly into Cline codebase
+- Pros: No external dependencies, best performance
+- Cons: Maintenance burden, potential implementation drift
+
+**Recommended Approach**: Start with Option A (Python wrapper) for rapid prototyping, then consider Option B for production.
+
+### 1.3 Project Structure Analysis
+
+Key areas to modify:
+
+- **OpenAI Provider**: Extend `src/api/providers/openai.ts`
+- **Harmony Integration**: Add `src/api/transform/harmony/` directory
+- **UI Configuration**: Update `webview-ui/src/components/settings/providers/OpenAIProvider.tsx`
+- **Shared Types**: Update API configuration types in `src/shared/`
+
+## Phase 2: Harmony Format Integration
+
+### 2.1 Harmony Format Library Setup
+
+#### Python Wrapper Approach
+
+**Location**: `src/api/transform/harmony/python-wrapper/`
+
+Files needed:
+
+- `harmony_wrapper.py` - Python script using official harmony library
+- `harmony_bridge.ts` - TypeScript interface for process communication
+- `package.json` updates - Add Python execution dependencies
+
+Python wrapper structure:
+
+```python
+# harmony_wrapper.py
+import sys
+import json
+from harmony import transform_messages, HarmonyConfig
+
+def main():
+    config = json.loads(sys.argv[1])
+    messages = json.loads(sys.argv[2])
+
+    harmony_config = HarmonyConfig(**config)
+    transformed = transform_messages(messages, harmony_config)
+
+    print(json.dumps(transformed))
+
+if __name__ == "__main__":
+    main()
+```
+
+TypeScript bridge:
+
+```typescript
+// harmony_bridge.ts
+import { spawn } from "child_process";
+import path from "path";
+
+export class HarmonyTransformer {
+  async transformMessages(
+    messages: any[],
+    config: HarmonyConfig
+  ): Promise<any[]> {
+    // Spawn Python process and handle communication
+  }
+}
+```
+
+### 2.2 Fallback TypeScript Implementation
+
+**Location**: `src/api/transform/harmony/ts-implementation/`
+
+If external processes prove problematic, implement core harmony format logic in TypeScript:
+
+- Message structure transformation
+- Role and content formatting
+- Tool calling integration
+- Context management
+
+## Phase 3: OpenAI Provider Extension
+
+### 3.1 Extend OpenAI Provider
+
+**Location**: `src/api/providers/openai.ts`
+
+Key modifications:
+
+```typescript
+interface OpenAIApiConfiguration {
+  // Existing fields...
+  openAIUseHarmonyFormat?: boolean;
+  openAIHarmonyConfig?: {
+    version?: string;
+    enableToolCalling?: boolean;
+    customSystemPrompt?: string;
+  };
+}
+```
+
+Provider enhancements:
+
+- Add harmony format preprocessing step
+- Maintain backward compatibility
+- Handle harmony-specific error cases
+- Support both standard and harmony modes
+
+### 3.2 Message Transformation Pipeline
+
+**Location**: `src/api/transform/openai.ts`
+
+Update the existing transformation logic:
+
+```typescript
+export async function transformMessages(
+  messages: any[],
+  config: OpenAIApiConfiguration
+): Promise<any[]> {
+  if (config.openAIUseHarmonyFormat) {
+    return await harmonyTransformer.transformMessages(
+      messages,
+      config.openAIHarmonyConfig
+    );
+  }
+
+  // Existing transformation logic...
+  return standardTransform(messages, config);
+}
+```
+
+## Phase 4: UI and Configuration Updates
+
+### 4.1 Update OpenAI Provider UI
+
+**Location**: `webview-ui/src/components/settings/providers/OpenAIProvider.tsx`
+
+Add harmony format configuration:
+
+- Checkbox to enable harmony format
+- Harmony-specific configuration options
+- Status indicator for harmony library availability
+- Help text and documentation links
+
+UI components to add:
+
+```tsx
+// Harmony Format Configuration Section
+<VSCodeCheckbox
+  checked={apiConfiguration.openAIUseHarmonyFormat || false}
+  onChange={(e) =>
+    handleFieldChange("openAIUseHarmonyFormat", e.target.checked)
+  }
+>
+  Use Harmony Prompt Format
+</VSCodeCheckbox>;
+
+{
+  apiConfiguration.openAIUseHarmonyFormat && (
+    <div className="harmony-config-section">
+      {/* Harmony-specific configuration options */}
+    </div>
+  );
+}
+```
+
+### 4.2 Model Compatibility Detection
+
+Add logic to detect if the selected model/endpoint supports harmony format:
+
+- GPT-OSS model detection
+- Llama.cpp server capability checking
+- Display warnings for incompatible configurations
+
+## Phase 5: Integration and Testing Infrastructure
+
+### 5.1 Harmony Library Installation
+
+Create setup scripts:
+**Location**: `scripts/setup-harmony.py` and `scripts/setup-harmony.sh`
+
+```bash
+#!/bin/bash
+# setup-harmony.sh
+echo "Setting up Harmony format library..."
+
+# Check if Python is available
+if ! command -v python3 &> /dev/null; then
+    echo "Python3 is required for harmony format support"
+    exit 1
+fi
+
+# Install harmony library
+pip3 install openai-harmony
+
+echo "Harmony setup complete"
+```
+
+### 5.2 Development Environment Setup
+
+Update package.json scripts:
+
+```json
+{
+  "scripts": {
+    "setup:harmony": "./scripts/setup-harmony.sh",
+    "test:harmony": "npm run test -- --grep 'harmony'",
+    "dev:harmony": "npm run setup:harmony && npm run dev"
+  }
+}
+```
+
+### 5.3 Configuration Validation
+
+Add validation for harmony format setup:
+
+- Check if harmony library is available
+- Validate llama.cpp server compatibility
+- Provide clear error messages for missing dependencies
+
+## Phase 6: Advanced Features and Optimizations
+
+### 6.1 Context Management for Harmony Format
+
+Implement harmony-specific context handling:
+
+- Token counting with harmony format overhead
+- Smart context truncation that preserves harmony structure
+- Conversation history optimization
+
+### 6.2 Tool Calling Integration
+
+Ensure tool calling works properly with harmony format:
+
+- Map Cline's tool definitions to harmony format
+- Handle tool execution results
+- Maintain tool calling state across conversations
+
+### 6.3 Performance Optimizations
+
+- Cache harmony transformation results
+- Optimize external process calls
+- Implement connection pooling for llama.cpp servers
+- Add request queuing for better resource management
+
+## Phase 7: Testing and Validation
+
+### 7.1 Unit Tests
+
+Create comprehensive tests:
+**Location**: `src/__tests__/harmony/`
+
+Test files:
+
+- `harmony-transformer.test.ts` - Core transformation logic
+- `openai-provider-harmony.test.ts` - Provider integration
+- `message-flow.test.ts` - End-to-end message handling
+
+### 7.2 Integration Tests
+
+Test scenarios:
+
+- Standard OpenAI compatibility (ensure no regression)
+- Harmony format with GPT-OSS models
+- Tool calling with harmony format
+- Error handling and fallback scenarios
+- Large context handling
+
+### 7.3 Manual Testing Scenarios
+
+- Code generation tasks with harmony format
+- Debugging and explanation requests
+- Multi-turn conversations
+- Server disconnection and reconnection
+- Different llama.cpp server configurations
+
+## Phase 8: Documentation and Deployment
+
+### 8.1 Setup Documentation
+
+Create comprehensive guides:
+**Location**: `docs/harmony-setup.md`
+
+Contents:
+
+- Llama.cpp server setup with GPT-OSS model
+- Python/Rust harmony library installation
+- Cline configuration for harmony format
+- Troubleshooting common issues
+- Performance tuning recommendations
+
+### 8.2 User Documentation
+
+Update existing provider documentation:
+
+- Add harmony format section to OpenAI provider docs
+- Include examples of harmony format usage
+- Document differences between standard and harmony modes
+
+## Implementation Timeline
+
+### Week 1: Foundation
+
+- [ ] Set up development environment and fork
+- [ ] Implement Python wrapper for harmony library
+- [ ] Create basic TypeScript bridge
+
+### Week 2: Core Integration
+
+- [ ] Extend OpenAI provider with harmony support
+- [ ] Implement message transformation pipeline
+- [ ] Add basic UI configuration options
+
+### Week 3: Testing and Refinement
+
+- [ ] Comprehensive testing suite
+- [ ] Error handling and edge cases
+- [ ] Performance optimization
+
+### Week 4: Documentation and Polish
+
+- [ ] Complete documentation
+- [ ] Setup scripts and automation
+- [ ] Final testing and bug fixes
+
+## Technical Considerations
+
+### Dependencies and Requirements
+
+#### For Python Wrapper Approach:
+
+- Python 3.8+ runtime
+- `openai-harmony` package (when available)
+- Node.js child_process permissions
+
+#### For Rust Binary Approach:
+
+- Rust build toolchain (development only)
+- Platform-specific binary compilation
+- Extension packaging considerations
+
+#### For TypeScript Implementation:
+
+- No additional runtime dependencies
+- Increased codebase complexity
+- Manual maintenance of harmony format logic
+
+### Compatibility Matrix
+
+| Component    | Standard Mode | Harmony Mode      |
+| ------------ | ------------- | ----------------- |
+| OpenAI API   | ✅ Full       | ✅ Full           |
+| Llama.cpp    | ✅ Basic      | ✅ Enhanced       |
+| GPT-OSS      | ⚠️ Limited    | ✅ Full           |
+| Tool Calling | ✅ Standard   | ✅ Harmony Format |
+| Local Models | ✅ Basic      | ✅ Optimized      |
+
+## Risk Mitigation
+
+### External Dependency Risks
+
+- **Risk**: Python/Rust library unavailability
+- **Mitigation**: Fallback to TypeScript implementation
+
+### Performance Concerns
+
+- **Risk**: External process overhead
+- **Mitigation**: Caching and connection pooling
+
+### Compatibility Issues
+
+- **Risk**: Harmony format breaking existing functionality
+- **Mitigation**: Feature flag and comprehensive testing
+
+## Success Metrics
+
+- [ ] Existing OpenAI provider functionality unchanged
+- [ ] Harmony format correctly transforms messages
+- [ ] Tool calling works with harmony format
+- [ ] Performance impact < 100ms per request
+- [ ] Setup process takes < 5 minutes
+- [ ] Documentation covers all use cases
+
+## Next Steps
+
+1. **Clone and Setup**: Fork Cline repository and set up development environment
+2. **Prototype**: Implement Python wrapper for harmony library
+3. **Integrate**: Extend OpenAI provider with harmony format option
+4. **Test**: Create comprehensive test suite
+5. **Document**: Write setup and usage documentation
+6. **Deploy**: Package and distribute the enhanced extension
+
+This plan prioritizes leveraging existing infrastructure while adding powerful harmony format capabilities for improved performance with GPT-OSS models and llama.cpp servers.
