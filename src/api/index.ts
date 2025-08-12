@@ -101,14 +101,16 @@ function createHandlerForProvider(
 				taskId: options.taskId,
 			})
 		case "openai":
+			const openAiModelInfo = mode === "plan" ? options.planModeOpenAiModelInfo : options.actModeOpenAiModelInfo
 			return new OpenAiHandler({
 				openAiApiKey: options.openAiApiKey,
 				openAiBaseUrl: options.openAiBaseUrl,
 				azureApiVersion: options.azureApiVersion,
 				openAiHeaders: options.openAiHeaders,
 				openAiModelId: mode === "plan" ? options.planModeOpenAiModelId : options.actModeOpenAiModelId,
-				openAiModelInfo: mode === "plan" ? options.planModeOpenAiModelInfo : options.actModeOpenAiModelInfo,
+				openAiModelInfo: openAiModelInfo,
 				reasoningEffort: mode === "plan" ? options.planModeReasoningEffort : options.actModeReasoningEffort,
+				useHarmonyFormat: openAiModelInfo?.useHarmonyFormat ?? false,
 			})
 		case "ollama":
 			return new OllamaHandler({

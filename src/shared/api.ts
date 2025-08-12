@@ -198,6 +198,7 @@ export interface ModelInfo {
 export interface OpenAiCompatibleModelInfo extends ModelInfo {
 	temperature?: number
 	isR1FormatRequired?: boolean
+	useHarmonyFormat?: boolean
 }
 
 // Anthropic

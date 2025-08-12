@@ -1,0 +1,46 @@
+"use strict"
+Object.defineProperty(exports, "__esModule", { value: true })
+exports.FeatureFlagsService = void 0
+/**
+ * FeatureFlagsService provides feature flag functionality that works independently
+ * of telemetry settings. Feature flags are always available to ensure proper
+ * functionality of the extension regardless of user's telemetry preferences.
+ */
+class FeatureFlagsService {
+	constructor(getFeatureFlag, getFeatureFlagPayload) {
+		this.getFeatureFlag = getFeatureFlag
+		this.getFeatureFlagPayload = getFeatureFlagPayload
+		console.log("[FeatureFlagsService] Initialized with distinctId:")
+	}
+	/**
+	 * Check if a feature flag is enabled
+	 * This method works regardless of telemetry settings to ensure feature flags
+	 * can control extension behavior independently of user privacy preferences.
+	 *
+	 * @param flagName The feature flag key
+	 * @returns Boolean indicating if the feature is enabled
+	 */
+	async isFeatureFlagEnabled(flagName) {
+		try {
+			const flagEnabled = await this.getFeatureFlag(flagName)
+			return flagEnabled === true
+		} catch (error) {
+			console.error(`Error checking if feature flag ${flagName} is enabled:`, error)
+			return false
+		}
+	}
+	/**
+	 * Get the feature flag payload for advanced use cases
+	 * @param flagName The feature flag key
+	 * @returns The feature flag payload or null if not found
+	 */
+	async getPayload(flagName) {
+		try {
+			return await this.getFeatureFlagPayload(flagName)
+		} catch (error) {
+			console.error(`Error retrieving feature flag payload for ${flagName}:`, error)
+			return null
+		}
+	}
+}
+exports.FeatureFlagsService = FeatureFlagsService

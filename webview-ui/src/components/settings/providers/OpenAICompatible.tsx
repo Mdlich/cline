@@ -239,6 +239,22 @@ export const OpenAICompatibleProvider = ({ showModelOptions, isPopup, currentMod
 						Enable R1 messages format
 					</VSCodeCheckbox>
 
+					<VSCodeCheckbox
+						checked={!!openAiModelInfo?.useHarmonyFormat}
+						onChange={(e: any) => {
+							const isChecked = e.target.checked === true
+							let modelInfo = openAiModelInfo ? openAiModelInfo : { ...openAiModelInfoSaneDefaults }
+							modelInfo = { ...modelInfo, useHarmonyFormat: isChecked }
+
+							handleModeFieldChange(
+								{ plan: "planModeOpenAiModelInfo", act: "actModeOpenAiModelInfo" },
+								modelInfo,
+								currentMode,
+							)
+						}}>
+						Use Harmony format (for llama.cpp + GPT-OSS)
+					</VSCodeCheckbox>
+
 					<div style={{ display: "flex", gap: 10, marginTop: "5px" }}>
 						<DebouncedTextField
 							initialValue={

@@ -7,6 +7,8 @@ import { convertToOpenAiMessages } from "../transform/openai-format"
 import { ApiStream } from "../transform/stream"
 import { convertToR1Format } from "../transform/r1-format"
 import type { ChatCompletionReasoningEffort } from "openai/resources/chat/completions"
+import { harmonyBridge } from "../transform/harmony/harmony-bridge"
+import { Logger } from "../../services/logging/Logger"
 
 interface OpenAiHandlerOptions {
 	openAiApiKey?: string
@@ -16,6 +18,7 @@ interface OpenAiHandlerOptions {
 	openAiModelId?: string
 	openAiModelInfo?: OpenAiCompatibleModelInfo
 	reasoningEffort?: string
+	useHarmonyFormat?: boolean
 }
 
 export class OpenAiHandler implements ApiHandler {
@@ -80,6 +83,48 @@ export class OpenAiHandler implements ApiHandler {
 			maxTokens = Number(this.options.openAiModelInfo.maxTokens)
 		} else {
 			maxTokens = undefined
+		}
+
+		// Handle Harmony format transformation for llama.cpp + GPT-OSS
+		if (this.options.useHarmonyFormat) {
+			try {
+				Logger.info("Transforming messages to Harmony format for llama.cpp + GPT-OSS")
+
+				// Convert Anthropic messages to harmony format
+				const harmonyMessages = [
+					{ role: "system" as const, content: systemPrompt },
+					...convertToOpenAiMessages(messages).map((msg) => ({
+						role: msg.role as "user" | "assistant" | "system" | "developer" | "tool",
+						content: typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content),
+					})),
+				]
+
+				// Test harmony bridge connection
+				const isConnected = await harmonyBridge.testConnection()
+				if (!isConnected) {
+					Logger.warn("Harmony bridge not available, falling back to standard format")
+				} else {
+					// Transform to harmony tokens
+					const harmonyResult = await harmonyBridge.transformToHarmony(harmonyMessages, {
+						encoding: "HARMONY_GPT_OSS",
+						includeSystemPrompt: true,
+					})
+
+					Logger.info(`Harmony transformation successful: ${harmonyResult.token_count} tokens generated`)
+
+					// Convert harmony tokens back to a message format for the API
+					// Since llama.cpp expects the harmony format as prompt input, we'll pass the tokens as the system message
+					openAiMessages = [
+						{
+							role: "system",
+							content: `<harmony>${harmonyResult.tokens.join(",")}</harmony>`,
+						},
+					]
+				}
+			} catch (error: any) {
+				Logger.error(`Harmony format transformation failed: ${error.message}`)
+				Logger.warn("Falling back to standard OpenAI format")
+			}
 		}
 
 		if (isDeepseekReasoner || isR1FormatRequired) {
