@@ -44,8 +44,32 @@ export interface HarmonyStatusResult {
 	}
 }
 
+export interface HarmonyParseResult {
+	type: "tool_call" | "assistant_response" | "unknown"
+	tool_name?: string
+	parameters?: any
+	content?: string
+	raw_content: string
+}
+
+export interface HarmonyToolCallResult {
+	has_tool_call: boolean
+	tool_name?: string
+	xml_format?: string
+	parameters?: any
+	content?: string
+	type?: string
+}
+
 interface HarmonyBridgeRequest {
-	command: "transform_to_harmony" | "transform_from_harmony" | "get_token_count" | "validate_harmony" | "get_status"
+	command:
+		| "transform_to_harmony"
+		| "transform_from_harmony"
+		| "get_token_count"
+		| "validate_harmony"
+		| "get_status"
+		| "parse_harmony_response"
+		| "extract_tool_calls"
 	data?: any
 	config?: HarmonyConfig
 }
@@ -80,22 +104,63 @@ export class HarmonyBridge {
 	) {
 		// Default to the Python executable from the virtual environment
 		this.pythonExecutable = options.pythonExecutable || this.detectPythonExecutable()
-		this.bridgeScriptPath = path.join(__dirname, "harmony_bridge.py")
+
+		// Path resolution strategy:
+		// 1. In development: __dirname = dist/api/transform/harmony, look in src/
+		// 2. In production: __dirname = dist/api/transform/harmony, Python file copied to dist/
+		let scriptPath: string | undefined
+
+		// Debug: log the current __dirname
+		console.log(`__dirname: ${__dirname}`)
+
+		// Try multiple possible locations
+		const possiblePaths = [
+			// Same directory as compiled JS (production build)
+			path.join(__dirname, "harmony_bridge.py"),
+			// If __dirname is the dist root (common in Extension Development Host)
+			path.join(__dirname, "api", "transform", "harmony", "harmony_bridge.py"),
+			// Relative to project root (development fallback)
+			path.resolve(__dirname, "..", "..", "..", "..", "src", "api", "transform", "harmony", "harmony_bridge.py"),
+			// If we're in the wrong dist subdirectory
+			path.resolve(__dirname, "..", "..", "harmony_bridge.py"),
+		]
+
+		console.log(`Checking possible Python script paths:`)
+		for (const testPath of possiblePaths) {
+			const exists = require("fs").existsSync(testPath)
+			console.log(`  ${testPath} - ${exists ? "EXISTS" : "NOT FOUND"}`)
+			if (exists && !scriptPath) {
+				scriptPath = testPath
+			}
+		}
+
+		// Fallback if none found
+		if (!scriptPath) {
+			scriptPath = possiblePaths[0]
+			console.warn(`No Python script found, using fallback: ${scriptPath}`)
+		}
+
+		this.bridgeScriptPath = scriptPath
 		this.timeout = options.timeout || 30000 // 30 seconds default timeout
 
-		Logger.info(`HarmonyBridge initialized with Python: ${this.pythonExecutable}`)
-		Logger.info(`HarmonyBridge script path: ${this.bridgeScriptPath}`)
+		// Use console.log during initialization to avoid HostProvider dependency
+		console.log(`HarmonyBridge initialized with Python: ${this.pythonExecutable}`)
+		console.log(`HarmonyBridge script path: ${this.bridgeScriptPath}`)
+		console.log(`Script exists: ${require("fs").existsSync(this.bridgeScriptPath)}`)
 	}
 
 	private detectPythonExecutable(): string {
 		// Try to detect the Python executable
-		// Priority: venv -> system python3 -> system python
+		// Priority: explicit system paths -> venv -> system python3 -> system python
 
 		// Get the extension root directory (where package.json is located)
 		// The bridge script is in src/api/transform/harmony, so we go up to the root
 		const extensionRoot = path.resolve(__dirname, "..", "..", "..", "..")
 
 		const possiblePaths = [
+			"C:\\Python313\\python.exe", // Common Windows Python installation
+			"C:\\Python312\\python.exe", // Python 3.12
+			"C:\\Python311\\python.exe", // Python 3.11
 			path.join(extensionRoot, ".venv", "Scripts", "python.exe"), // Windows venv
 			path.join(extensionRoot, ".venv", "bin", "python"), // Unix venv
 			"python3",
@@ -103,7 +168,8 @@ export class HarmonyBridge {
 		]
 
 		// For now, return the first one (will be validated at runtime)
-		Logger.info(`Using Python executable: ${possiblePaths[0]}`)
+		console.log(`Trying Python executable paths:`, possiblePaths.slice(0, 3))
+		console.log(`Using Python executable: ${possiblePaths[0]}`)
 		return possiblePaths[0]
 	}
 
@@ -308,7 +374,63 @@ export class HarmonyBridge {
 			return false
 		}
 	}
+
+	/**
+	 * Parse harmony format response text
+	 */
+	async parseHarmonyResponse(responseText: string, config?: HarmonyConfig): Promise<HarmonyParseResult> {
+		const request: HarmonyBridgeRequest = {
+			command: "parse_harmony_response",
+			data: { response: responseText },
+			config,
+		}
+
+		const response = await this.executePythonCommand(request)
+		if (response.success) {
+			return response.result as HarmonyParseResult
+		} else {
+			throw new HarmonyError(response.error || "Unknown error parsing harmony response")
+		}
+	}
+
+	/**
+	 * Extract tool calls from harmony format response and convert to XML
+	 */
+	async extractToolCalls(responseText: string, config?: HarmonyConfig): Promise<HarmonyToolCallResult> {
+		const request: HarmonyBridgeRequest = {
+			command: "extract_tool_calls",
+			data: { response: responseText },
+			config,
+		}
+
+		const response = await this.executePythonCommand(request)
+		if (response.success) {
+			return response.result as HarmonyToolCallResult
+		} else {
+			throw new HarmonyError(response.error || "Unknown error extracting tool calls")
+		}
+	}
 }
 
 // Export a singleton instance for easy use
-export const harmonyBridge = new HarmonyBridge()
+// Lazy initialization to avoid HostProvider dependency during module loading
+let _harmonyBridgeInstance: HarmonyBridge | null = null
+
+export function getHarmonyBridge(): HarmonyBridge {
+	if (!_harmonyBridgeInstance) {
+		_harmonyBridgeInstance = new HarmonyBridge()
+	}
+	return _harmonyBridgeInstance
+}
+
+// For backward compatibility, create a proxy that lazy-loads the bridge
+export const harmonyBridge = new Proxy({} as HarmonyBridge, {
+	get(target, prop) {
+		const instance = getHarmonyBridge()
+		const value = (instance as any)[prop]
+		if (typeof value === "function") {
+			return value.bind(instance)
+		}
+		return value
+	},
+})

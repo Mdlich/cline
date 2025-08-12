@@ -1,0 +1,20 @@
+{
+	"name": "Test Harmony Integration",
+	"description": "Test configuration for harmony format with local llama.cpp server",
+	"apiConfiguration": {
+		"apiProvider": "openai-compatible",
+		"openAiCompatibleModelId": "gpt-oss-1127-q4_k_m",
+		"openAiCompatibleBaseUrl": "http://localhost:8080/v1",
+		"openAiCompatibleModelInfo": {
+			"maxTokens": 32768,
+			"contextWindow": 131072,
+			"supportsImages": false,
+			"supportsComputerUse": false,
+			"supportsPromptCache": false,
+			"inputPrice": 0,
+			"outputPrice": 0
+		},
+		"useHarmonyFormat": true
+	},
+	"instructions": "Test configuration for verifying harmony format integration with GPT-OSS model via local llama.cpp server. This should transform requests to harmony format and parse responses back to XML tool calls."
+}

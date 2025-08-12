@@ -236,6 +236,328 @@ class HarmonyBridge:
                 "traceback": traceback.format_exc()
             }
 
+    def parse_harmony_response(self, response_text: str, config: Optional[Dict] = None) -> Dict[str, Any]:
+        """Parse harmony format response text to extract structured information"""
+        try:
+            # Parse the harmony formatted response
+            # Look for patterns like <|channel|>analysis<|message|>... and <|start|>assistant...
+            
+            import re
+            
+            # PRIORITY 1: Look for the proper harmony format tool calls
+            # <|start|>assistant<|channel|>commentary to=functions.tool_name <|constrain|>json<|message|>content<|call|>
+            # Also handle legacy formats for backward compatibility
+            
+            # Initialize corrected_text at the start
+            corrected_text = response_text
+            
+            # First, try the proper harmony format
+            harmony_tool_call = re.search(r'<\|start\|>assistant<\|channel\|>commentary to=functions\.(\w+)\s*<\|constrain\|>json<\|message\|>(.*?)(?:<\|call\|>|$)', corrected_text, re.DOTALL)
+            if harmony_tool_call:
+                tool_name = harmony_tool_call.group(1)
+                tool_content = harmony_tool_call.group(2).strip()
+                
+                # Try to parse as JSON
+                if tool_content.startswith('{') and tool_content.endswith('}'):
+                    try:
+                        import json
+                        tool_params = json.loads(tool_content)
+                        return {
+                            "success": True,
+                            "result": {
+                                "type": "tool_call",
+                                "tool_name": tool_name,
+                                "parameters": tool_params,
+                                "raw_content": response_text
+                            }
+                        }
+                    except json.JSONDecodeError as e:
+                        return {
+                            "success": True,
+                            "result": {
+                                "type": "tool_call",
+                                "tool_name": tool_name,
+                                "parameters": {"content": tool_content},
+                                "raw_content": response_text
+                            }
+                        }
+            
+            # Try almost-correct harmony format (missing <|constrain|> token but has functions prefix)
+            almost_harmony_call = re.search(r'<\|start\|>assistant<\|channel\|>commentary to=functions\.(\w+)\s+json<\|message\|>(.*?)(?:<\|call\|>|$)', corrected_text, re.DOTALL)
+            if almost_harmony_call:
+                tool_name = almost_harmony_call.group(1)
+                tool_content = almost_harmony_call.group(2).strip()
+                
+                # Try to parse as JSON
+                if tool_content.startswith('{') and tool_content.endswith('}'):
+                    try:
+                        import json
+                        tool_params = json.loads(tool_content)
+                        return {
+                            "success": True,
+                            "result": {
+                                "type": "tool_call",
+                                "tool_name": tool_name,
+                                "parameters": tool_params,
+                                "raw_content": response_text
+                            }
+                        }
+                    except json.JSONDecodeError as e:
+                        return {
+                            "success": True,
+                            "result": {
+                                "type": "tool_call",
+                                "tool_name": tool_name,
+                                "parameters": {"content": tool_content},
+                                "raw_content": response_text
+                            }
+                        }
+                        
+            # Legacy pattern support - the old incorrect format we were generating before
+            # First, try to fix the common "tool_namejson" mistake by adding space
+            tool_name_json_pattern = r'to=(\w+)json<\|message\|>'
+            if re.search(tool_name_json_pattern, response_text):
+                print(f"DEBUG: Found 'tool_namejson' pattern - fixing by adding space")
+                corrected_text = re.sub(tool_name_json_pattern, r'to=\1 json<|message|>', response_text)
+                print(f"DEBUG: Corrected text: {corrected_text[:200]}...")
+            
+            assistant_json_match = re.search(r'<\|start\|>assistant(?:<\|channel\|>\w+)*<\|channel\|>commentary to=(\w+)(?:\s+json)?<\|message\|>(.*?)(?:<\|end\|>|$)', corrected_text, re.DOTALL)
+            if assistant_json_match:
+                tool_name = assistant_json_match.group(1)
+                tool_content = assistant_json_match.group(2).strip()
+                
+                # Try to parse as JSON if it looks like JSON
+                if tool_content.startswith('{') and tool_content.endswith('}'):
+                    try:
+                        import json
+                        tool_params = json.loads(tool_content)
+                        return {
+                            "success": True,
+                            "result": {
+                                "type": "tool_call",
+                                "tool_name": tool_name,
+                                "parameters": tool_params,
+                                "raw_content": tool_content
+                            }
+                        }
+                    except json.JSONDecodeError as e:
+                        print(f"JSON decode error: {e}, content: {tool_content[:100]}")
+                
+                return {
+                    "success": True,
+                    "result": {
+                        "type": "tool_call",
+                        "tool_name": tool_name,
+                        "parameters": {"content": tool_content},
+                        "raw_content": tool_content
+                    }
+                }
+            
+            # PRIORITY 2: Look for direct channel patterns ONLY if no PRIORITY 1 match found
+            # Pattern: <|channel|>channel_name<|message|>content (before <|start|> if present)
+            channel_match = re.search(r'<\|channel\|>(\w+)<\|message\|>(.*?)(?=<\|start\|>|$)', response_text, re.DOTALL)
+            
+            if channel_match:
+                channel_name = channel_match.group(1)
+                channel_content = channel_match.group(2).strip()
+                
+                # Only process this if there's no assistant tool call later in the text
+                if not re.search(r'<\|start\|>assistant.*<\|channel\|>commentary to=\w+', response_text, re.DOTALL):
+                    # Map common channel names to tool calls
+                    channel_to_tool_map = {
+                        'analysis': 'ask_followup_question',
+                        'commentary': 'ask_followup_question', 
+                        'question': 'ask_followup_question',
+                        'clarification': 'ask_followup_question',
+                        'thinking': 'ask_followup_question'
+                    }
+                    
+                    if channel_name in channel_to_tool_map:
+                        tool_name = channel_to_tool_map[channel_name]
+                        
+                        # Extract question and options from the content
+                        # Look for patterns that indicate questions or choices
+                        question_patterns = [
+                            r'[Ww]hat.*\?',
+                            r'[Hh]ow.*\?', 
+                            r'[Ww]hich.*\?',
+                            r'[Dd]o you.*\?',
+                            r'[Ww]ould you.*\?'
+                        ]
+                        
+                        question_text = ""
+                        for pattern in question_patterns:
+                            match = re.search(pattern, channel_content)
+                            if match:
+                                question_text = match.group(0)
+                                break
+                        
+                        if not question_text:
+                            # Extract first sentence ending with '?'
+                            sentence_match = re.search(r'([^.!]*\?)', channel_content)
+                            if sentence_match:
+                                question_text = sentence_match.group(1).strip()
+                            else:
+                                # Fallback: create a question from the content
+                                question_text = "What would you like to do regarding this task?"
+                        
+                        # Try to extract options from text
+                        options = []
+                        
+                        # Look for explicit choices or alternatives
+                        if 'JavaScript' in channel_content or 'TypeScript' in channel_content:
+                            options.extend(['JavaScript/HTML/CSS', 'TypeScript', 'Other (please specify)'])
+                        elif 'web' in channel_content.lower() or 'browser' in channel_content.lower():
+                            options.extend(['Web (JavaScript/HTML/CSS)', 'Desktop Application', 'Mobile Game'])
+                        else:
+                            # Generic programming options
+                            options.extend(['Web (JavaScript/HTML/CSS)', 'Python (Pygame)', 'Other (please specify)'])
+                        
+                        return {
+                            "success": True,
+                            "result": {
+                                "type": "tool_call",
+                                "tool_name": tool_name,
+                                "parameters": {
+                                    "question": question_text,
+                                    "options": options
+                                },
+                                "raw_content": response_text
+                            }
+                        }
+            
+            # PRIORITY 3: Fallback to original parsing logic for <|start|>assistant format
+            assistant_match = re.search(r'<\|start\|>assistant(.*?)$', response_text, re.DOTALL)
+            if assistant_match:
+                assistant_content = assistant_match.group(1).strip()
+                
+                # Check if it contains tool call information
+                # Look for patterns like <|channel|>commentary to=tool_name
+                tool_call_match = re.search(r'<\|channel\|>commentary to=(\w+)(.*?)<\|message\|>(.*?)$', assistant_content, re.DOTALL)
+                
+                if tool_call_match:
+                    tool_name = tool_call_match.group(1)
+                    tool_content = tool_call_match.group(3).strip()
+                    
+                    # Try to parse as JSON if it looks like JSON
+                    if tool_content.startswith('{') and tool_content.endswith('}'):
+                        try:
+                            import json
+                            tool_params = json.loads(tool_content)
+                            return {
+                                "success": True,
+                                "result": {
+                                    "type": "tool_call",
+                                    "tool_name": tool_name,
+                                    "parameters": tool_params,
+                                    "raw_content": assistant_content
+                                }
+                            }
+                        except json.JSONDecodeError:
+                            pass
+                    
+                    return {
+                        "success": True,
+                        "result": {
+                            "type": "tool_call",
+                            "tool_name": tool_name,
+                            "parameters": {"content": tool_content},
+                            "raw_content": assistant_content
+                        }
+                    }
+                
+                # No tool call found, just regular assistant response
+                return {
+                    "success": True,
+                    "result": {
+                        "type": "assistant_response",
+                        "content": assistant_content,
+                        "raw_content": response_text
+                    }
+                }
+            
+            # Fallback - return the full response
+            return {
+                "success": True,
+                "result": {
+                    "type": "unknown",
+                    "content": response_text,
+                    "raw_content": response_text
+                }
+            }
+            
+        except Exception as e:
+            return {
+                "success": False,
+                "error": f"Error parsing harmony response: {str(e)}",
+                "traceback": traceback.format_exc()
+            }
+
+    def extract_tool_calls(self, response_text: str, config: Optional[Dict] = None) -> Dict[str, Any]:
+        """Extract tool calls from harmony format response and convert to XML format"""
+        try:
+            parse_result = self.parse_harmony_response(response_text, config)
+            
+            if not parse_result["success"]:
+                return parse_result
+            
+            result_data = parse_result["result"]
+            
+            if result_data["type"] == "tool_call":
+                tool_name = result_data["tool_name"]
+                parameters = result_data["parameters"]
+                
+                # Convert to XML format that Cline expects
+                xml_parts = [f"<{tool_name}>"]
+                
+                for key, value in parameters.items():
+                    # Handle different parameter types appropriately for XML
+                    if isinstance(value, (dict, list)):
+                        # Convert complex objects and arrays to JSON format that Cline expects
+                        formatted_value = json.dumps(value)
+                        xml_parts.append(f"<{key}>{formatted_value}</{key}>")
+                    elif isinstance(value, bool):
+                        # Convert boolean to lowercase string as expected by XML
+                        formatted_value = str(value).lower()
+                        xml_parts.append(f"<{key}>{formatted_value}</{key}>")
+                    elif value is None:
+                        # Handle null values
+                        xml_parts.append(f"<{key}></{key}>")
+                    else:
+                        # Handle strings, numbers, and other primitives
+                        xml_parts.append(f"<{key}>{value}</{key}>")
+                
+                xml_parts.append(f"</{tool_name}>")
+                
+                xml_tool_call = "\n".join(xml_parts)
+                
+                return {
+                    "success": True,
+                    "result": {
+                        "has_tool_call": True,
+                        "tool_name": tool_name,
+                        "xml_format": xml_tool_call,
+                        "parameters": parameters
+                    }
+                }
+            
+            # No tool call found
+            return {
+                "success": True,
+                "result": {
+                    "has_tool_call": False,
+                    "content": result_data.get("content", ""),
+                    "type": result_data["type"]
+                }
+            }
+            
+        except Exception as e:
+            return {
+                "success": False,
+                "error": f"Error extracting tool calls: {str(e)}",
+                "traceback": traceback.format_exc()
+            }
+
     def get_status(self) -> Dict[str, Any]:
         """Get bridge status and capabilities"""
         return {
@@ -248,6 +570,8 @@ class HarmonyBridge:
                     "transform_from_harmony", 
                     "get_token_count",
                     "validate_harmony",
+                    "parse_harmony_response",
+                    "extract_tool_calls",
                     "get_status"
                 ],
                 "supported_roles": ["user", "assistant", "system", "developer", "tool"],
@@ -326,6 +650,12 @@ def main():
             result = bridge.validate_harmony(messages, config)
         elif command == "get_status":
             result = bridge.get_status()
+        elif command == "parse_harmony_response":
+            response_text = data.get("response", "") if data else ""
+            result = bridge.parse_harmony_response(response_text, config)
+        elif command == "extract_tool_calls":
+            response_text = data.get("response", "") if data else ""
+            result = bridge.extract_tool_calls(response_text, config)
         else:
             result = {
                 "success": False,

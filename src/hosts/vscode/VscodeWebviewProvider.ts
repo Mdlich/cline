@@ -128,7 +128,12 @@ export class VscodeWebviewProvider extends WebviewProvider implements vscode.Web
 		// if the extension is starting a new session, clear previous task state
 		this.controller.clearTask()
 
-		HostProvider.get().logToChannel("Webview view resolved")
+		// Log webview resolution if HostProvider is available
+		if (HostProvider.isInitialized()) {
+			HostProvider.get().logToChannel("Webview view resolved")
+		} else {
+			console.log("Webview view resolved (HostProvider not yet initialized)")
+		}
 
 		// Title setting logic removed to allow VSCode to use the container title primarily.
 	}

@@ -124,6 +124,30 @@ const copyWasmFiles = {
 	},
 }
 
+const copyPythonFiles = {
+	name: "copy-python-files",
+	setup(build) {
+		build.onEnd(() => {
+			const targetDir = path.join(__dirname, destDir)
+
+			// Ensure the harmony directory exists in dist
+			const harmonyDir = path.join(targetDir, "api", "transform", "harmony")
+			fs.mkdirSync(harmonyDir, { recursive: true })
+
+			// Copy the Python bridge script
+			const sourcePython = path.join(__dirname, "src", "api", "transform", "harmony", "harmony_bridge.py")
+			const targetPython = path.join(harmonyDir, "harmony_bridge.py")
+
+			if (fs.existsSync(sourcePython)) {
+				fs.copyFileSync(sourcePython, targetPython)
+				console.log(`Copied harmony_bridge.py to ${targetPython}`)
+			} else {
+				console.warn(`Warning: harmony_bridge.py not found at ${sourcePython}`)
+			}
+		})
+	},
+}
+
 // Base configuration shared between extension and standalone builds
 const baseConfig = {
 	bundle: true,
@@ -136,6 +160,7 @@ const baseConfig = {
 	tsconfig: path.resolve(__dirname, "tsconfig.json"),
 	plugins: [
 		copyWasmFiles,
+		copyPythonFiles,
 		aliasResolverPlugin,
 		/* add to the end of plugins array */
 		esbuildProblemMatcherPlugin,
