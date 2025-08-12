@@ -13,6 +13,11 @@ This feature extends Cline's "OpenAI Compatible" provider to support the Harmony
 # Ensure Python 3.8+ is installed
 python --version
 
+# Create and activate virtual environment (recommended)
+python -m venv .venv
+.venv\Scripts\activate  # Windows
+# source .venv/bin/activate  # macOS/Linux
+
 # Install the OpenAI Harmony library
 pip install openai-harmony
 ```

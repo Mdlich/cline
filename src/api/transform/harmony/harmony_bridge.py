@@ -121,6 +121,9 @@ class HarmonyBridge:
             # Render to tokens for assistant completion
             tokens = self.encoding.render_conversation_for_completion(conversation, Role.ASSISTANT)
             
+            # For now, we'll just return the tokens. The issue might be in how we're using them
+            # in the TypeScript side. Harmony format is meant to provide better prompts,
+            # not necessarily to be decoded back to text.
             return {
                 "success": True,
                 "result": {

@@ -112,14 +112,22 @@ export class OpenAiHandler implements ApiHandler {
 
 					Logger.info(`Harmony transformation successful: ${harmonyResult.token_count} tokens generated`)
 
-					// Convert harmony tokens back to a message format for the API
-					// Since llama.cpp expects the harmony format as prompt input, we'll pass the tokens as the system message
-					openAiMessages = [
-						{
-							role: "system",
-							content: `<harmony>${harmonyResult.tokens.join(",")}</harmony>`,
-						},
-					]
+					// TEMPORARILY DISABLED: The harmony token approach needs more research
+					// The issue is that sending tokens as `<harmony>123,456,...</harmony>` is not correct
+					// We need to understand how to properly send harmony-formatted prompts to llama.cpp
+					Logger.warn("Harmony format transformation completed but disabled for debugging - using standard format")
+
+					// TODO: Properly implement harmony format integration
+					// The tokens should be decoded to text or sent in a format llama.cpp understands
+					// For now, fall back to standard format to prevent conversation issues
+
+					// ORIGINAL PROBLEMATIC CODE (commented out):
+					// openAiMessages = [
+					//   {
+					//     role: "system",
+					//     content: `<harmony>${harmonyResult.tokens.join(",")}</harmony>`,
+					//   },
+					// ]
 				}
 			} catch (error: any) {
 				Logger.error(`Harmony format transformation failed: ${error.message}`)
