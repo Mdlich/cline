@@ -100,6 +100,7 @@ export class ToolExecutor {
 		private ulid: string,
 		private mode: Mode,
 		private strictPlanModeEnabled: boolean,
+	private useHarmonyFormat: boolean,
 
 		// Callbacks to the Task (Entity)
 		private say: (
@@ -779,6 +780,7 @@ export class ToolExecutor {
 									autoFormattingEdits,
 									finalContent,
 									newProblemsMessage,
+					this.useHarmonyFormat,
 								),
 								block,
 							)
@@ -789,6 +791,7 @@ export class ToolExecutor {
 									autoFormattingEdits,
 									finalContent,
 									newProblemsMessage,
+					this.useHarmonyFormat,
 								),
 								block,
 							)

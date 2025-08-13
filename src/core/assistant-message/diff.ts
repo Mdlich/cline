@@ -253,6 +253,10 @@ const constructNewFileContentVersionMapping: Record<
 } as const
 
 async function constructNewFileContentV1(diffContent: string, originalContent: string, isFinal: boolean): Promise<string> {
+	// Normalize line endings to prevent matching issues between \r\n and \n
+	const normalizedOriginalContent = originalContent.replace(/\r\n/g, "\n");
+	const normalizedDiffContent = diffContent.replace(/\r\n/g, "\n");
+
 	let result = ""
 	let lastProcessedIndex = 0
 
@@ -268,7 +272,7 @@ async function constructNewFileContentV1(diffContent: string, originalContent: s
 	let replacements: Array<{ start: number; end: number; content: string }> = []
 	let pendingOutOfOrderReplacement = false
 
-	let lines = diffContent.split("\n")
+	let lines = normalizedDiffContent.split("\n")
 
 	// If the last line looks like a partial marker but isn't recognized,
 	// remove it because it might be incomplete.
@@ -331,23 +335,23 @@ async function constructNewFileContentV1(diffContent: string, originalContent: s
 				// }
 
 				// Exact search match scenario
-				const exactIndex = originalContent.indexOf(currentSearchContent, lastProcessedIndex)
+				const exactIndex = normalizedOriginalContent.indexOf(currentSearchContent, lastProcessedIndex)
 				if (exactIndex !== -1) {
 					searchMatchIndex = exactIndex
 					searchEndIndex = exactIndex + currentSearchContent.length
 				} else {
 					// Attempt fallback line-trimmed matching
-					const lineMatch = lineTrimmedFallbackMatch(originalContent, currentSearchContent, lastProcessedIndex)
+					const lineMatch = lineTrimmedFallbackMatch(normalizedOriginalContent, currentSearchContent, lastProcessedIndex)
 					if (lineMatch) {
 						;[searchMatchIndex, searchEndIndex] = lineMatch
 					} else {
 						// Try block anchor fallback for larger blocks
-						const blockMatch = blockAnchorFallbackMatch(originalContent, currentSearchContent, lastProcessedIndex)
+						const blockMatch = blockAnchorFallbackMatch(normalizedOriginalContent, currentSearchContent, lastProcessedIndex)
 						if (blockMatch) {
 							;[searchMatchIndex, searchEndIndex] = blockMatch
 						} else {
 							// Last resort: search the entire file from the beginning
-							const fullFileIndex = originalContent.indexOf(currentSearchContent, 0)
+							const fullFileIndex = normalizedOriginalContent.indexOf(currentSearchContent, 0)
 							if (fullFileIndex !== -1) {
 								// Found in the file - could be out of order
 								searchMatchIndex = fullFileIndex
@@ -372,7 +376,7 @@ async function constructNewFileContentV1(diffContent: string, originalContent: s
 
 			// For in-order replacements, output everything up to the match location
 			if (!pendingOutOfOrderReplacement) {
-				result += originalContent.slice(lastProcessedIndex, searchMatchIndex)
+				result += normalizedOriginalContent.slice(lastProcessedIndex, searchMatchIndex)
 			}
 			continue
 		}
@@ -459,7 +463,7 @@ async function constructNewFileContentV1(diffContent: string, originalContent: s
 
 		for (const replacement of replacements) {
 			// Add original content up to this replacement
-			result += originalContent.slice(currentPos, replacement.start)
+			result += normalizedOriginalContent.slice(currentPos, replacement.start)
 			// Add the replacement content
 			result += replacement.content
 			// Move position to after the replaced section
@@ -467,7 +471,7 @@ async function constructNewFileContentV1(diffContent: string, originalContent: s
 		}
 
 		// Add any remaining original content
-		result += originalContent.slice(currentPos)
+		result += normalizedOriginalContent.slice(currentPos)
 	}
 
 	return result

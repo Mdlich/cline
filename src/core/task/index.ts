@@ -63,7 +63,7 @@ import { sendRelinquishControlEvent } from "@core/controller/ui/subscribeToRelin
 import { ClineIgnoreController } from "@core/ignore/ClineIgnoreController"
 import { parseMentions } from "@core/mentions"
 import { formatResponse } from "@core/prompts/responses"
-import { addUserInstructions, SYSTEM_PROMPT } from "@core/prompts/system"
+import { addUserInstructions, getHarmonySystemPrompt, getXmlSystemPrompt } from "@core/prompts/system"
 import { parseSlashCommands } from "@core/slash-commands"
 import {
 	ensureRulesDirectoryExists,
@@ -332,6 +332,7 @@ export class Task {
 			this.ulid,
 			this.mode,
 			strictPlanModeEnabled,
+			(this.api.getModel().info as any).useHarmonyFormat ?? false,
 			this.say.bind(this),
 			this.ask.bind(this),
 			this.saveCheckpoint.bind(this),
@@ -1720,7 +1721,15 @@ export class Task {
 		const supportsBrowserUse = modelSupportsBrowserUse && !disableBrowserTool // only enable browser use if the model supports it and the user hasn't disabled it
 
 		const isNextGenModel = isNextGenModelFamily(this.api)
-		let systemPrompt = await SYSTEM_PROMPT(this.cwd, supportsBrowserUse, this.mcpHub, this.browserSettings, isNextGenModel)
+		const modelInfo = this.api.getModel().info
+		const useHarmonyFormat = (modelInfo as any).useHarmonyFormat ?? false
+
+		let systemPrompt: string;
+		if (useHarmonyFormat) {
+			systemPrompt = getHarmonySystemPrompt(this.cwd, supportsBrowserUse, this.mcpHub, this.browserSettings);
+		} else {
+			systemPrompt = await getXmlSystemPrompt(this.cwd, supportsBrowserUse, this.mcpHub, this.browserSettings, isNextGenModel);
+		}
 
 		const preferredLanguage = getLanguageKey(this.preferredLanguage as LanguageDisplay)
 		const preferredLanguageInstructions =

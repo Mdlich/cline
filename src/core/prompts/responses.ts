@@ -187,8 +187,17 @@ Otherwise, if you have not completed the task and do not need additional informa
 		autoFormattingEdits: string | undefined,
 		finalContent: string | undefined,
 		newProblemsMessage: string | undefined,
-	) =>
-		`The user made the following updates to your content:\n\n${userEdits}\n\n` +
+		useHarmonyFormat?: boolean,
+	) => {
+		if (useHarmonyFormat) {
+			return `The user made the following updates to your content:\n\n${userEdits}\n\n` +
+			(autoFormattingEdits
+				? `The user's editor also applied the following auto-formatting to your content:\n\n${autoFormattingEdits}\n\n`
+				: "") +
+			`The updated content has been successfully saved to ${relPath.toPosix()}. Proceed with the task. If you need to see the file's current state, use the read_file tool.` +
+			`${newProblemsMessage}`
+		}
+		return `The user made the following updates to your content:\n\n${userEdits}\n\n` +
 		(autoFormattingEdits
 			? `The user's editor also applied the following auto-formatting to your content:\n\n${autoFormattingEdits}\n\n(Note: Pay close attention to changes such as single quotes being converted to double quotes, semicolons being removed or added, long lines being broken into multiple lines, adjusting indentation style, adding/removing trailing commas, etc. This will help you ensure future SEARCH/REPLACE operations to this file are accurate.)\n\n`
 			: "") +
@@ -199,22 +208,33 @@ Otherwise, if you have not completed the task and do not need additional informa
 		`2. Proceed with the task using this updated file content as the new baseline.\n` +
 		`3. If the user's edits have addressed part of the task or changed the requirements, adjust your approach accordingly.` +
 		`4. IMPORTANT: For any future changes to this file, use the final_file_content shown above as your reference. This content reflects the current state of the file, including both user edits and any auto-formatting (e.g., if you used single quotes but the formatter converted them to double quotes). Always base your SEARCH/REPLACE operations on this final version to ensure accuracy.\n` +
-		`${newProblemsMessage}`,
+		`${newProblemsMessage}`
+	},
 
 	fileEditWithoutUserChanges: (
 		relPath: string,
 		autoFormattingEdits: string | undefined,
 		finalContent: string | undefined,
 		newProblemsMessage: string | undefined,
-	) =>
-		`The content was successfully saved to ${relPath.toPosix()}.\n\n` +
+		useHarmonyFormat?: boolean,
+	) => {
+		if (useHarmonyFormat) {
+			return `The content was successfully saved to ${relPath.toPosix()}.\n\n` +
+			(autoFormattingEdits
+				? `The user's editor also applied auto-formatting.\n(Note: Pay close attention to potential changes in quotes, indentation, etc. for future edits.)\n\n`
+				: "") +
+			`IMPORTANT: For any future changes to this file, be aware that its content might have been altered by auto-formatting. If you need to be certain of the file's current state, use the read_file tool before making an edit.\n\n` +
+			`${newProblemsMessage}`
+		}
+		return `The content was successfully saved to ${relPath.toPosix()}.\n\n` +
 		(autoFormattingEdits
 			? `Along with your edits, the user's editor applied the following auto-formatting to your content:\n\n${autoFormattingEdits}\n\n(Note: Pay close attention to changes such as single quotes being converted to double quotes, semicolons being removed or added, long lines being broken into multiple lines, adjusting indentation style, adding/removing trailing commas, etc. This will help you ensure future SEARCH/REPLACE operations to this file are accurate.)\n\n`
 			: "") +
 		`Here is the full, updated content of the file that was saved:\n\n` +
 		`<final_file_content path="${relPath.toPosix()}">\n${finalContent}\n</final_file_content>\n\n` +
 		`IMPORTANT: For any future changes to this file, use the final_file_content shown above as your reference. This content reflects the current state of the file, including any auto-formatting (e.g., if you used single quotes but the formatter converted them to double quotes). Always base your SEARCH/REPLACE operations on this final version to ensure accuracy.\n\n` +
-		`${newProblemsMessage}`,
+		`${newProblemsMessage}`
+	},
 
 	diffError: (relPath: string, originalContent: string | undefined) =>
 		`This is likely because the SEARCH block content doesn't match exactly with what's in the file, or if you used multiple SEARCH/REPLACE blocks they may not have been in the order they appear in the file. (Please also ensure that when using the replace_in_file tool, Do NOT add extra characters to the markers (e.g., ------- SEARCH> is INVALID). Do NOT forget to use the closing +++++++ REPLACE marker. Do NOT modify the marker format in any way. Malformed XML will cause complete tool failure and break the entire editing process.)\n\n` +

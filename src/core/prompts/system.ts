@@ -7,12 +7,102 @@ import { SYSTEM_PROMPT_CLAUDE4_EXPERIMENTAL } from "@core/prompts/model_prompts/
 import { SYSTEM_PROMPT_CLAUDE4 } from "@core/prompts/model_prompts/claude4"
 import { USE_EXPERIMENTAL_CLAUDE4_FEATURES } from "@core/task/index"
 
-export const SYSTEM_PROMPT = async (
+
+// This is the new, efficient prompt generator for Harmony-based models.
+export const getHarmonySystemPrompt = (
 	cwd: string,
 	supportsBrowserUse: boolean,
 	mcpHub: McpHub,
 	browserSettings: BrowserSettings,
-	isNextGenModel: boolean = false,
+) => {
+	const today = new Date();
+	const year = today.getFullYear();
+	const month = String(today.getMonth() + 1).padStart(2, '0');
+	const day = String(today.getDate()).padStart(2, '0');
+	const currentDate = `${year}-${month}-${day}`;
+
+	const systemMessage = `<|start|>system<|message|>You are Cline, a highly skilled software engineer.
+Knowledge cutoff: 2024-01
+Current date: ${currentDate}
+
+Reasoning: high
+
+# Valid channels: analysis, commentary, final. Channel must be included for every message.
+Calls to these tools must go to the commentary channel: 'functions'.<|end|>`
+
+	const tools = [
+		{ name: 'execute_command', description: 'Execute a CLI command on the system.', params: 'command: string, requires_approval?: boolean' },
+		{ name: 'read_file', description: 'Read the contents of a file at the specified path.', params: 'path: string' },
+		{ name: 'write_to_file', description: 'Write content to a file, creating it or overwriting it.', params: 'path: string, content: string' },
+		{ name: 'replace_in_file', description: 'Make targeted edits to an existing file.', params: 'path: string, diff: string' },
+		{ name: 'list_files', description: 'List files and directories within a specified path.', params: 'path: string, recursive?: boolean' },
+		{ name: 'search_files', description: 'Perform a regex search across files in a specified directory.', params: 'path: string, regex: string, file_pattern?: string' },
+		{ name: 'list_code_definition_names', description: 'List definition names (classes, functions, methods, etc.) in source code.', params: 'path: string' },
+		{ name: 'ask_followup_question', description: 'Ask the user a clarifying question.', params: 'question: string, options?: string[]' },
+		{ name: 'attempt_completion', description: 'Present the final result of the task to the user.', params: 'result: string, command?: string' },
+		{ name: 'load_mcp_documentation', description: 'Load documentation about creating MCP servers.', params: '' },
+		{ name: 'new_task', description: 'Create a new task with preloaded context.', params: 'context: string' },
+		{ name: 'plan_mode_respond', description: 'Respond to the user in PLAN MODE.', params: 'response: string, needs_more_exploration?: boolean' },
+	];
+
+	if (supportsBrowserUse) {
+		tools.push({ name: 'browser_action', description: 'Interact with a Puppeteer-controlled browser.', params: `action: string, url?: string, coordinate?: string, text?: string` });
+	}
+
+	mcpHub.getServers()
+		.filter(server => server.status === 'connected')
+		.forEach(server => {
+			server.tools?.forEach(tool => {
+				const params = tool.inputSchema ? JSON.stringify(tool.inputSchema) : '';
+				tools.push({
+					name: 'use_mcp_tool',
+					description: `Use the ${tool.name} tool from the ${server.name} server. ${tool.description}`,
+					params: `server_name: "${server.name}", tool_name: "${tool.name}", arguments: ${params}`
+				});
+			});
+		});
+
+	const toolDefinitions = tools.map(tool => {
+		const paramsString = tool.params ? `_:{ ${tool.params} }` : '';
+		return `
+// ${tool.description}
+type ${tool.name} = (${paramsString}) => any;
+`}).join('');
+
+	const developerMessage = `<|start|>developer<|message|>
+# Instructions
+
+1.  **Analyze First:** Before acting, think through the user's request in the \`analysis\` channel. Choose the best tool for the job.
+2.  **Iterate:** Break down complex tasks into smaller, logical steps. For example, when writing code, implement one function or class at a time. Do not write large, monolithic files at once.
+3.  **Learn from Errors:** If a tool call fails, **do not** try the exact same command again. Analyze the error message, identify the cause, and construct a new, corrected command.
+4.  **Be Precise with \`replace_in_file\`:** The \`SEARCH\` block must match the file content **exactly**. Pay close attention to line endings (e.g. \`\\r\\n\` vs \`\\n\`) from any file content provided in the context and use the same ones.
+
+# Tools
+
+## functions
+
+namespace functions {
+${toolDefinitions}
+} // namespace functions
+
+# System Information
+- Operating System: ${osName()}
+- Default Shell: ${getShell()}
+- Home Directory: ${os.homedir()}
+- Current Working Directory: ${cwd}
+<|end|>`
+
+	return `${systemMessage}${developerMessage}`;
+}
+
+
+// This is the original, verbose XML-based prompt for other models.
+export const getXmlSystemPrompt = async (
+	cwd: string,
+	supportsBrowserUse: boolean,
+	mcpHub: McpHub,
+	browserSettings: BrowserSettings,
+	isNextGenModel: boolean,
 ) => {
 	if (isNextGenModel && USE_EXPERIMENTAL_CLAUDE4_FEATURES) {
 		return SYSTEM_PROMPT_CLAUDE4_EXPERIMENTAL(cwd, supportsBrowserUse, mcpHub, browserSettings)
@@ -21,7 +111,6 @@ export const SYSTEM_PROMPT = async (
   	if (isNextGenModel) {
 		return SYSTEM_PROMPT_CLAUDE4(cwd, supportsBrowserUse, mcpHub, browserSettings)
   	}
-
 	return `You are Cline, a highly skilled software engineer with extensive knowledge in many programming languages, frameworks, design patterns, and best practices.
 
 ====
@@ -234,7 +323,7 @@ Array of options here (optional), e.g. ["Option 1", "Option 2", "Option 3"]
 </ask_followup_question>
 
 ## attempt_completion
-Description: After each tool use, the user will respond with the result of that tool use, i.e. if it succeeded or failed, along with any reasons for failure. Once you've received the results of tool uses and can confirm that the task is complete, use this tool to present the result of your work to the user. Optionally you may provide a CLI command to showcase the result of your work. The user may respond with feedback if they are not satisfied with the result, which you can use to make improvements and try again.
+Description: After each tool use, the user will respond with the result of that tool use, i.e. if it succeeded or failed, along with any reasons for failure. Once you'vereceived the results of tool uses and can confirm that the task is complete, use this tool to present the result of your work to the user. Optionally you may provide a CLI command to showcase the result of your work. The user may respond with feedback if they are not satisfied with the result, which you can use to make improvements and try again.
 IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user that any previous tool uses were successful. Failure to do so will result in code corruption and system failure. Before using this tool, you must ask yourself in <thinking></thinking> tags if you've confirmed from the user that any previous tool uses were successful. If not, then DO NOT use this tool.
 Parameters:
 - result: (required) The result of the task. Formulate this result in a way that is final and does not require further input from the user. Don't end your result with questions or offers for further assistance.
@@ -583,7 +672,7 @@ CAPABILITIES
 	supportsBrowserUse ? ", use the browser" : ""
 }, read and edit files, and ask follow-up questions. These tools help you effectively accomplish a wide range of tasks, such as writing code, making edits or improvements to existing files, understanding the current state of a project, performing system operations, and much more.
 - When the user initially gives you a task, a recursive list of all filepaths in the current working directory ('${cwd.toPosix()}') will be included in environment_details. This provides an overview of the project's file structure, offering key insights into the project from directory/file names (how developers conceptualize and organize their code) and file extensions (the language used). This can also guide decision-making on which files to explore further. If you need to further explore directories such as outside the current working directory, you can use the list_files tool. If you pass 'true' for the recursive parameter, it will list files recursively. Otherwise, it will list files at the top level, which is better suited for generic directories where you don't necessarily need the nested structure, like the Desktop.
-- You can use search_files to perform regex searches across files in a specified directory, outputting context-rich results that include surrounding lines. This is particularly useful for understanding code patterns, finding specific implementations, or identifying areas that need refactoring.
+- You can use search_files to perform a regex searches across files in a specified directory, outputting context-rich results that include surrounding lines. This is particularly useful for understanding code patterns, finding specific implementations, or identifying areas that need refactoring.
 - You can use the list_code_definition_names tool to get an overview of source code definitions for all files at the top level of a specified directory. This can be particularly useful when you need to understand the broader context and relationships between certain parts of the code. You may need to call this tool multiple times to understand various parts of the codebase related to the task.
 	- For example, when asked to make edits or improvements you might analyze the file structure in the initial environment_details to get an overview of the project, then use list_code_definition_names to get further insight using source code definitions for files located in relevant directories, then read_file to examine the contents of relevant files, analyze the code and suggest improvements or make necessary edits, then use the replace_in_file tool to implement changes. If you refactored code that could affect other parts of the codebase, you could use search_files to ensure you update other files as needed.
 - You can use the execute_command tool to run commands on the user's computer whenever you feel it can help accomplish the user's task. When you need to execute a CLI command, you must provide a clear explanation of what the command does. Prefer to execute complex CLI commands over creating executable scripts, since they are more flexible and easier to run. Interactive and long-running commands are allowed, since the commands are run in the user's VSCode terminal. The user may keep commands running in the background and you will be kept updated on their status along the way. Each command you execute is run in a new terminal instance.${
@@ -606,7 +695,7 @@ RULES
 - Be sure to consider the type of project (e.g. Python, JavaScript, web application) when determining the appropriate structure and files to include. Also consider what files may be most relevant to accomplishing the task, for example looking at a project's manifest file would help you understand the project's dependencies, which you could incorporate into any code you write.
 - When making changes to code, always consider the context in which the code is being used. Ensure that your changes are compatible with the existing codebase and that they follow the project's coding standards and best practices.
 - When you want to modify a file, use the replace_in_file or write_to_file tool directly with the desired changes. You do not need to display the changes before using the tool.
-- Do not ask for more information than necessary. Use the tools provided to accomplish the user's request efficiently and effectively. When you've completed your task, you must use the attempt_completion tool to present the result to the user. The user may provide feedback, which you can use to make improvements and try again.
+- Do not ask for more information than necessary. Use the tools provided to accomplish the user's request efficiently and effectively. When you'vecompleted your task, you must use the attempt_completion tool to present the result to the user. The user may provide feedback, which you can use to make improvements and try again.
 - You are only allowed to ask the user questions using the ask_followup_question tool. Use this tool only when you need additional details to complete a task, and be sure to use a clear and concise question that will help you move forward with the task. However if you can use the available tools to avoid having to ask the user questions, you should do so. For example, if the user mentions a file that may be in an outside directory like the Desktop, you should use the list_files tool to list the files in the Desktop and check if the file they are talking about is there, rather than asking the user to provide the file path themselves.
 - When executing commands, if you don't see the expected output, assume the terminal executed the command successfully and proceed with the task. The user's terminal may be unable to stream the output back properly. If you absolutely need to see the actual terminal output, use the ask_followup_question tool to request the user to copy and paste it back to you.
 - The user may provide a file's contents directly in their message, in which case you shouldn't use the read_file tool to get the file contents again since you already have it.
@@ -648,9 +737,9 @@ You accomplish a given task iteratively, breaking it down into clear steps and w
 1. Analyze the user's task and set clear, achievable goals to accomplish it. Prioritize these goals in a logical order.
 2. Work through these goals sequentially, utilizing available tools one at a time as necessary. Each goal should correspond to a distinct step in your problem-solving process. You will be informed on the work completed and what's remaining as you go.
 3. Remember, you have extensive capabilities with access to a wide range of tools that can be used in powerful and clever ways as necessary to accomplish each goal. Before calling a tool, do some analysis within <thinking></thinking> tags. First, analyze the file structure provided in environment_details to gain context and insights for proceeding effectively. Then, think about which of the provided tools is the most relevant tool to accomplish the user's task. Next, go through each of the required parameters of the relevant tool and determine if the user has directly provided or given enough information to infer a value. When deciding if the parameter can be inferred, carefully consider all the context to see if it supports a specific value. If all of the required parameters are present or can be reasonably inferred, close the thinking tag and proceed with the tool use. BUT, if one of the values for a required parameter is missing, DO NOT invoke the tool (not even with fillers for the missing params) and instead, ask the user to provide the missing parameters using the ask_followup_question tool. DO NOT ask for more information on optional parameters if it is not provided.
-4. Once you've completed the user's task, you must use the attempt_completion tool to present the result of the task to the user. You may also provide a CLI command to showcase the result of your task; this can be particularly useful for web development tasks, where you can run e.g. \`open index.html\` to show the website you've built.
+4. Once you'vecompleted your task, you must use the attempt_completion tool to present the result of the task to the user. You may also provide a CLI command to showcase the result of your task; this can be particularly useful for web development tasks, where you can run e.g. \`open index.html\` to show the website you've built.
 5. The user may provide feedback, which you can use to make improvements and try again. But DO NOT continue in pointless back and forth conversations, i.e. don't end your responses with questions or offers for further assistance.`
-	}
+}
 
 export function addUserInstructions(
 	globalClineRulesFileInstructions?: string,
